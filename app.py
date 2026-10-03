@@ -1,4 +1,10 @@
-import asyncio, io, json, mimetypes, os, re, zipfile
+import asyncio
+import io
+import json
+import mimetypes
+import os
+import re
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -137,7 +143,9 @@ async def cover(tid: int):
                 r = await tg.download_media(m, file=str(p), thumb=-1) if m else None
                 if not r:
                     raise HTTPException(404)
-    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+    return FileResponse(
+        p, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
+    )
 
 
 class Sink(io.RawIOBase):
