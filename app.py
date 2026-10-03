@@ -1,15 +1,19 @@
 import asyncio
+import html
 import io
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import time
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from telethon import TelegramClient
 from telethon.sessions import StringSession
@@ -18,14 +22,35 @@ from telethon.tl.types import InputMessagesFilterMusic
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION = os.environ["TG_SESSION"]
-CHANNEL = os.getenv("CHANNEL", "tirok_words")
+CHANNEL = os.getenv("CHANNEL", "tirok_words").strip().lstrip("@")
+SITE_NAME = os.getenv("SITE_NAME", "TIROK Music").strip() or "TIROK Music"
+DEFAULT_THEME = os.getenv("DEFAULT_THEME", "terminal").strip().lower()
+if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study"):
+    DEFAULT_THEME = "terminal"
+FOOTER_TEXT = os.getenv("FOOTER_TEXT", "").strip()
+FOOTER_LINKS = os.getenv("FOOTER_LINKS", "")  # "Label|https://url,Label 2|https://url2"
+BASE = Path(__file__).resolve().parent
+channel_title = ""
 SYNC_SECONDS = int(os.getenv("SYNC_SECONDS", "900"))
 PREFETCH = os.getenv("PREFETCH", "1") == "1"
+MAX_USERS = int(os.getenv("MAX_USERS_PER_HOUR", "20"))
 DATA = Path(os.getenv("DATA_DIR", "/data"))
 AUDIO = DATA / "audio"
 AUDIO.mkdir(parents=True, exist_ok=True)
 
 tg = TelegramClient(StringSession(SESSION), API_ID, API_HASH)
+
+
+def parse_links(raw: str) -> list[dict]:
+    out = []
+    for part in raw.split(","):
+        label, _, url = part.partition("|")
+        label, url = label.strip(), url.strip()
+        if label and url.lower().startswith(("http://", "https://")):
+            out.append({"label": label, "url": url})
+    return out
+
+
 tracks: dict[int, dict] = {}
 locks: dict[int, asyncio.Lock] = {}
 sem = asyncio.Semaphore(2)
@@ -102,13 +127,74 @@ async def lifespan(_):
     await tg.connect()
     if not await tg.is_user_authorized():
         raise RuntimeError("TG_SESSION is invalid or expired")
+    global channel_title
+    try:
+        ent = await tg.get_entity(CHANNEL)
+        channel_title = getattr(ent, "title", "") or ""
+    except Exception as e:
+        print("could not resolve channel:", repr(e))
     task = asyncio.create_task(worker())
     yield
     task.cancel()
     await tg.disconnect()
 
 
+# ---- visitor limit: at most MAX_USERS distinct IPs active within the last hour ----
+WINDOW = 3600
+seen: dict[str, float] = {}  # ip -> last activity (memory only, never persisted)
+
+BUSY_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>busy</title><body style="background:#0b0905;color:#ffb000;font:16px/1.6 ui-monospace,Menlo,Consolas,monospace;padding:12vh 8vw">
+<p>tirok@words:~$ connect</p><p>error: the server is at its hourly listener limit.</p>
+<p>try again in about {m} minute(s).</p>"""
+
+
+def client_ip(peer: str, xff: str) -> str:
+    try:
+        a = ipaddress.ip_address(peer)
+        if (a.is_private or a.is_loopback) and xff:
+            return xff.split(",")[0].strip()
+    except ValueError:
+        pass
+    return peer
+
+
+class UserLimit:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        h = dict(scope["headers"])
+        ip = client_ip(
+            scope["client"][0] if scope.get("client") else "",
+            h.get(b"x-forwarded-for", b"").decode(),
+        )
+        poll = h.get(b"x-poll") == b"1"  # background refreshes don't keep a slot alive
+        now = time.time()
+        for k in [k for k, v in seen.items() if now - v > WINDOW]:
+            del seen[k]
+        if ip in seen:
+            if not poll:
+                seen[ip] = now
+        elif len(seen) >= MAX_USERS:
+            wait = int(min(seen.values()) + WINDOW - now) + 1
+            hdr = {"Retry-After": str(wait)}
+            if scope["path"].startswith("/api/"):
+                r = JSONResponse({"error": "busy", "retry_after": wait}, 503, hdr)
+            else:
+                r = HTMLResponse(
+                    BUSY_PAGE.replace("{m}", str(max(1, wait // 60))), 503, hdr
+                )
+            return await r(scope, receive, send)
+        elif not poll:
+            seen[ip] = now
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(UserLimit)
 
 
 @app.get("/api/tracks")
@@ -169,33 +255,41 @@ class Sink(io.RawIOBase):
         return d
 
 
+zip_sem = asyncio.Semaphore(2)
+
+
 @app.get("/api/download-all")
 async def download_all():
+    if zip_sem.locked():
+        raise HTTPException(
+            429, "Too many bulk downloads running, try again in a few minutes"
+        )
     items = sorted(tracks.values(), key=lambda t: t["id"])
 
     async def gen():
-        sink = Sink()
-        zf = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED)
-        used = set()
-        for t in items:
-            try:
-                p = await ensure(t["id"])
-            except Exception:
-                continue
-            name = safe(label(t))
-            if name in used:
-                name = f'{t["id"]}_{name}'
-            used.add(name)
-            zi = zipfile.ZipInfo(name)
-            zi.compress_type = zipfile.ZIP_STORED
-            with zf.open(zi, "w", force_zip64=True) as e, open(p, "rb") as f:
-                while chunk := f.read(1 << 20):
-                    e.write(chunk)
-                    if d := sink.drain():
-                        yield d
+        async with zip_sem:
+            sink = Sink()
+            zf = zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED)
+            used = set()
+            for t in items:
+                try:
+                    p = await ensure(t["id"])
+                except Exception:
+                    continue
+                name = safe(label(t))
+                if name in used:
+                    name = f'{t["id"]}_{name}'
+                used.add(name)
+                zi = zipfile.ZipInfo(name)
+                zi.compress_type = zipfile.ZIP_STORED
+                with zf.open(zi, "w", force_zip64=True) as e, open(p, "rb") as f:
+                    while chunk := f.read(1 << 20):
+                        e.write(chunk)
+                        if d := sink.drain():
+                            yield d
+                yield sink.drain()
+            zf.close()
             yield sink.drain()
-        zf.close()
-        yield sink.drain()
 
     return StreamingResponse(
         gen(),
@@ -204,4 +298,27 @@ async def download_all():
     )
 
 
-app.mount("/", StaticFiles(directory="static", html=True), name="static")
+@app.get("/", include_in_schema=False)
+async def index():
+    cfg = {
+        "name": SITE_NAME,
+        "channel": CHANNEL,
+        "channelTitle": channel_title,
+        "theme": DEFAULT_THEME,
+        "footerText": FOOTER_TEXT,
+        "footerLinks": parse_links(FOOTER_LINKS),
+    }
+    ver = int(
+        max((BASE / "static" / f).stat().st_mtime for f in ("style.css", "app.js"))
+    )
+    page = (BASE / "templates" / "index.html").read_text(encoding="utf-8")
+    page = (
+        page.replace("{{SITE_NAME}}", html.escape(SITE_NAME))
+        .replace("{{THEME}}", DEFAULT_THEME)
+        .replace("{{V}}", str(ver))
+        .replace("{{CONFIG}}", json.dumps(cfg).replace("<", "\\u003c"))
+    )
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")

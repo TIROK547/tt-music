@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" data-theme="{{THEME}}">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>{{SITE_NAME}}</title>
+    <meta
+      name="description"
+      content="{{SITE_NAME}}: an online player for a Telegram music channel"
+    />
+    <meta name="theme-color" content="#0b0905" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0905'/%3E%3Cpath d='M12 8v12.5a3.5 3.5 0 1 1-2-3.2V9l12-2v10.5a3.5 3.5 0 1 1-2-3.2V8z' fill='%23ffb000'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/static/style.css?v={{V}}" />
+    <script>
+      window.__CFG={{CONFIG}};
+      try{var t=JSON.parse(localStorage.getItem('tw_theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}
+    </script>
+  </head>
+  <body>
+    <canvas id="bg"></canvas>
+
+    <div id="boot">
+      <div>
+        <pre id="bt"></pre>
+        <div class="hint" id="bh" hidden>press any key or tap to continue</div>
+      </div>
+    </div>
+
+    <div id="help" role="dialog" aria-label="Keyboard shortcuts">
+      <div class="panel">
+        <h2>Shortcuts</h2>
+        <dl>
+          <dt>Space</dt>
+          <dd>play / pause</dd>
+          <dt>N / P</dt>
+          <dd>next / previous</dd>
+          <dt>Left / Right</dt>
+          <dd>seek 10 seconds</dd>
+          <dt>Up / Down</dt>
+          <dd>volume</dd>
+          <dt>M</dt>
+          <dd>mute</dd>
+          <dt>S / R / F</dt>
+          <dd>shuffle / repeat / favorite</dd>
+          <dt>V</dt>
+          <dd>change visualizer</dd>
+          <dt>T</dt>
+          <dd>change theme</dd>
+          <dt>/</dt>
+          <dd>search</dd>
+          <dt>?</dt>
+          <dd>this panel</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="app">
+      <header class="top">
+        <div>
+          <h1 id="h1">{{SITE_NAME}}</h1>
+          <div id="stats">Loading channel...</div>
+        </div>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Theme">
+            <button data-th="terminal" aria-pressed="true">terminal</button>
+            <button data-th="spotify" aria-pressed="false">spotify</button>
+            <button data-th="cyberpunk" aria-pressed="false">cyberpunk</button>
+            <button data-th="study" aria-pressed="false">study</button>
+          </div>
+          <button class="btn" id="helpb" aria-label="Keyboard shortcuts">
+            ?
+          </button>
+          <a class="btn dlall" href="/api/download-all" download
+            ><span data-ic="dl"></span>Download all</a
+          >
+        </div>
+      </header>
+
+      <div class="grid">
+        <section id="deck" class="panel" aria-label="Player">
+          <span class="pt">now_playing</span>
+          <div class="stage">
+            <canvas id="viz"></canvas>
+            <div id="cframe">
+              <img id="cover" alt="" width="256" height="256" />
+            </div>
+          </div>
+          <div class="meta">
+            <div id="ttl">Nothing playing</div>
+            <div id="art">Pick a track from the list</div>
+            <div id="nxt"></div>
+            <div id="src"></div>
+          </div>
+          <div class="bar">
+            <span id="cu">0:00</span
+            ><input
+              id="seek"
+              type="range"
+              min="0"
+              max="1000"
+              value="0"
+              aria-label="Seek"
+            /><span id="du">0:00</span>
+          </div>
+          <div class="ctl">
+            <div class="tr">
+              <button
+                class="ib"
+                id="shuf"
+                aria-label="Shuffle"
+                aria-pressed="false"
+              >
+                <span data-ic="shuf"></span>
+              </button>
+              <button class="ib" id="prev" aria-label="Previous">
+                <span data-ic="prev"></span>
+              </button>
+              <button class="ib big" id="pp" aria-label="Play">
+                <span data-ic="play"></span>
+              </button>
+              <button class="ib" id="next" aria-label="Next">
+                <span data-ic="next"></span>
+              </button>
+              <button
+                class="ib"
+                id="rep"
+                aria-label="Repeat"
+                aria-pressed="false"
+              >
+                <span data-ic="rep"></span>
+              </button>
+            </div>
+            <div class="ex">
+              <button
+                class="ib"
+                id="fav"
+                aria-label="Favorite"
+                aria-pressed="false"
+              >
+                <span data-ic="heart"></span>
+              </button>
+              <button class="ib" id="vizb" aria-label="Change visualizer">
+                <span data-ic="viz"></span>
+              </button>
+              <div class="vol">
+                <button class="mini" id="mute" aria-label="Mute">
+                  <span data-ic="vol"></span></button
+                ><input
+                  id="vol"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value="1"
+                  aria-label="Volume"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Tracks">
+          <span class="pt">library</span>
+          <div class="lhead">
+            <input
+              id="q"
+              type="search"
+              placeholder="Search tracks"
+              autocomplete="off"
+              aria-label="Search"
+            />
+            <select id="sort" aria-label="Sort">
+              <option value="new">Newest</option>
+              <option value="old">Oldest</option>
+              <option value="az">A to Z</option>
+              <option value="long">Longest</option>
+            </select>
+            <button class="btn" id="favf" aria-pressed="false">
+              <span data-ic="heart"></span>Favorites
+            </button>
+          </div>
+          <div id="lw">
+            <ul id="list"></ul>
+            <div id="st"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer id="foot"></footer>
+    <div id="toast"></div>
+    <script src="/static/app.js?v={{V}}"></script>
+  </body>
+</html>

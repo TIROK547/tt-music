@@ -2,10 +2,10 @@
 .env
 *.session
 *.session-journal
-
+Caddyfile
 # runtime data (Telegram cache, index)
-data/
-
+data/*
+certs/*
 # python
 __pycache__/
 *.py[cod]

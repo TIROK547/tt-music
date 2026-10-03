@@ -3,5 +3,26 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:8000:8000"] # only reachable through the reverse proxy
     volumes: ["./data:/data"]
+
+  # Optional HTTPS front door (self-signed cert from scripts/make-cert.sh).
+  # Start with:  docker compose --profile https up -d --build
+  # Skip it if you already run Caddy/nginx on the host and proxy to 127.0.0.1:8000.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [music]
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-music.tirok.ir}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
