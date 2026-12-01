@@ -11,7 +11,10 @@ import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+import qrcode
+from qrcode.image.pure import PyPNGImage
+
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
@@ -244,6 +247,17 @@ class UserLimit:
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(UserLimit)
+
+
+@app.get("/api/share-qr/{tid}")
+async def share_qr(request: Request, tid: int, channel: str):
+    if tid not in tracks[resolve_channel(channel)]:
+        raise HTTPException(404, "unknown track")
+    link = request.base_url.include_query_params(track=f"{channel}:{tid}")
+    image = qrcode.make(str(link), image_factory=PyPNGImage, box_size=8)
+    buffer = io.BytesIO()
+    image.save(buffer)
+    return Response(buffer.getvalue(), media_type="image/png")
 
 
 @app.get("/api/tracks")
