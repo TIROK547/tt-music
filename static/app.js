@@ -234,7 +234,8 @@ function terminalArt() {
 }
 
 const fallbackArt = (t) => S.theme === "terminal" ? terminalArt() : genArt(t);
-const coverSrc = (t) => t.cover ? mediaUrl("cover", t.id) : genArt(t);
+const coverUrl = (t) => mediaUrl("cover", t.id) + "&v=2";
+const coverSrc = (t) => t.cover ? coverUrl(t) : genArt(t);
 
 /* ---------- audio graph ---------- */
 let ctx, an, fd, td;
@@ -302,6 +303,20 @@ function play(id, fromHist) {
   $("#seek").value = 0;
   deck(t);
 }
+function deckArtwork(t, audioReady) {
+  const url = t.cover || audioReady ? coverUrl(t) + (audioReady ? "&ready=1" : "") : null;
+  for (const img of [$("#cover"), $("#dock-cover")]) {
+    img.onerror = () => {
+      img.onerror = null;
+      img.dataset.fallback = "";
+      img.src = fallbackArt(t);
+    };
+    img.toggleAttribute("data-fallback", !url);
+    img.src = url || fallbackArt(t);
+    img.hidden = false;
+  }
+}
+
 function deck(t) {
   currentTrack = t;
   document.body.classList.toggle("shared-is-current", t.id === sharedKey);
@@ -310,16 +325,7 @@ function deck(t) {
   document.body.classList.add("has-track");
   $("#ttl").textContent = $("#dock-title").textContent = t.title;
   $("#art").textContent = $("#dock-artist").textContent = artist;
-  for (const img of [$("#cover"), $("#dock-cover")]) {
-    img.onerror = () => {
-      img.onerror = null;
-      img.dataset.fallback = "";
-      img.src = fallbackArt(t);
-    };
-    img.toggleAttribute("data-fallback", !t.cover);
-    img.src = t.cover ? coverSrc(t) : fallbackArt(t);
-    img.hidden = false;
-  }
+  deckArtwork(t, au.readyState >= HTMLMediaElement.HAVE_METADATA);
   $("#du").textContent = durationLabel(au.duration > 0 && Number.isFinite(au.duration) ? au.duration : durationOf(t));
   $("#src").innerHTML = channelLink(t.channel, false);
   document.title = t.title + " · " + CFG.name;
@@ -417,7 +423,7 @@ function toggle() {
 
 /* ---------- list ---------- */
 function thumbnail(t, playable = false) {
-  const image = t.cover ? `<img loading="lazy" src="${mediaUrl("cover", t.id)}" alt="">` : "";
+  const image = t.cover ? `<img loading="lazy" src="${coverUrl(t)}" alt="">` : "";
   return `<span class="th" aria-hidden="true">${ic("note")}${image}${playable ? `<span class="tile-play">${ic("play")}</span>` : ""}</span>`;
 }
 
@@ -609,7 +615,11 @@ A.forEach((a) => {
       Number.isFinite(a.duration) && a.duration > 0 ? a.duration : durationOf(t),
     );
   });
-  a.onloadedmetadata = a.ondurationchange = updateDuration;
+  a.ondurationchange = updateDuration;
+  a.onloadedmetadata = g(() => {
+    updateDuration();
+    if (currentTrack) deckArtwork(currentTrack, true);
+  });
   a.onerror = g(() => {
     const rowAction = $("#list .cur .track-play");
     if (rowAction && currentTrack) rowAction.ariaLabel = trackActionLabel(currentTrack);

@@ -22,6 +22,7 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.tl.types import InputMessagesFilterMusic
 
+from cover_art import read_embedded_cover, thumbnail_edge
 from media_duration import read_duration
 
 API_ID = int(os.environ["API_ID"])
@@ -96,6 +97,29 @@ def save_index(channel: str):
     tmp.replace(directory / "index.json")
 
 
+def audio_path(channel: str, track: dict) -> Path:
+    return channel_dirs[channel] / "audio" / f"{track['id']}{track['ext']}"
+
+
+def artwork_path(channel: str, track: dict) -> Path:
+    return channel_dirs[channel] / "audio" / f"{track['id']}-{track.get('document_id') or 0}-cover-v2.jpg"
+
+
+def cache_artwork(audio: Path, artwork: Path, minimum_edge: int) -> bool:
+    if artwork.is_file():
+        return True
+    cover = read_embedded_cover(audio, minimum_edge)
+    if not cover:
+        return False
+    tmp = artwork.with_suffix(".tmp")
+    try:
+        tmp.write_bytes(cover)
+        tmp.replace(artwork)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return True
+
+
 async def sync(channel: str):
     out = {}
     async for m in tg.iter_messages(channel, filter=InputMessagesFilterMusic):
@@ -110,6 +134,7 @@ async def sync(channel: str):
                 duration = previous.get("duration", 0)
             if not duration:
                 duration = await asyncio.to_thread(read_duration, channel_dirs[channel] / "audio" / f"{m.id}{ext}")
+        thumbs = getattr(m.document, "thumbs", None)
         out[m.id] = {
             "id": m.id,
             "title": f.title or (Path(f.name).stem if f.name else f"Track {m.id}"),
@@ -119,13 +144,18 @@ async def sync(channel: str):
             "size": f.size or 0,
             "ext": ext,
             "date": m.date.isoformat(),
-            "cover": bool(getattr(m.document, "thumbs", None)),
+            "cover": bool(thumbs),
+            "thumb_edge": thumbnail_edge(thumbs),
         }
     current = tracks[channel]
     for tid, track in out.items():
         previous = current.get(tid)
-        if not track["duration"] and previous and previous.get("document_id") == track["document_id"]:
-            track["duration"] = previous["duration"]
+        if previous and previous.get("document_id") == track["document_id"]:
+            if not track["duration"]:
+                track["duration"] = previous["duration"]
+            if previous.get("cover_checked"):
+                track["cover_checked"] = True
+                track["cover"] = track["cover"] or artwork_path(channel, track).is_file()
     tracks[channel] = out
     save_index(channel)
 
@@ -134,25 +164,42 @@ async def ensure(channel: str, tid: int) -> Path:
     track = tracks[channel].get(tid)
     if track is None:
         raise HTTPException(404, "unknown track")
-    p = channel_dirs[channel] / "audio" / f"{tid}{track['ext']}"
-    if p.exists():
+    p = audio_path(channel, track)
+    if p.exists() and track.get("cover_checked"):
         return p
     async with locks.setdefault((channel, tid), asyncio.Lock()):
-        if p.exists():
-            return p
-        async with sem:
-            m = await tg.get_messages(channel, ids=tid)
-            if not m or not m.file:
-                raise HTTPException(404, "message gone")
-            tmp = p.with_suffix(".part")
-            await tg.download_media(m, file=str(tmp))
-            tmp.rename(p)
+        track = tracks[channel].get(tid)
+        if track is None:
+            raise HTTPException(404, "unknown track")
+        p = audio_path(channel, track)
+        if not p.exists():
+            async with sem:
+                m = await tg.get_messages(channel, ids=tid)
+                if not m or not m.file:
+                    raise HTTPException(404, "message gone")
+                tmp = p.with_suffix(".part")
+                await tg.download_media(m, file=str(tmp))
+                tmp.rename(p)
+        changes = {}
         if not track["duration"]:
             duration = await asyncio.to_thread(read_duration, p)
-            current = tracks[channel].get(tid)
-            if duration and current and current.get("document_id") == track.get("document_id"):
-                current["duration"] = duration
-                save_index(channel)
+            if duration:
+                changes["duration"] = duration
+        if not track.get("cover_checked"):
+            try:
+                has_artwork = await asyncio.to_thread(
+                    cache_artwork, p, artwork_path(channel, track), track.get("thumb_edge", 0),
+                )
+            except OSError as error:
+                print(f"cover cache error for @{channel}/{tid}:", repr(error))
+            else:
+                changes["cover_checked"] = True
+                if has_artwork:
+                    changes["cover"] = True
+        current = tracks[channel].get(tid)
+        if changes and current and current.get("document_id") == track.get("document_id"):
+            current.update(changes)
+            save_index(channel)
     return p
 
 
@@ -166,13 +213,15 @@ async def worker():
                 await sync(channel)
             except Exception as error:
                 print(f"sync error for @{channel}:", repr(error))
-        if PREFETCH:
-            for channel in CHANNELS:
-                for tid in sorted(tracks[channel], reverse=True):
-                    try:
-                        await ensure(channel, tid)
-                    except Exception as error:
-                        print(f"prefetch error for @{channel}/{tid}:", repr(error))
+        for channel in CHANNELS:
+            for tid in sorted(tracks[channel], reverse=True):
+                track = tracks[channel].get(tid)
+                if track is None or (not PREFETCH and not audio_path(channel, track).is_file()):
+                    continue
+                try:
+                    await ensure(channel, tid)
+                except Exception as error:
+                    print(f"prefetch error for @{channel}/{tid}:", repr(error))
         await asyncio.sleep(SYNC_SECONDS)
 
 
@@ -264,7 +313,7 @@ async def share_qr(request: Request, tid: int, channel: str):
 async def list_tracks(channel: str | None = None):
     channels = [resolve_channel(channel)] if channel is not None else CHANNELS
     items = [
-        {**{k: v for k, v in t.items() if k != "document_id"}, "channel": name}
+        {**{k: v for k, v in t.items() if k not in {"document_id", "cover_checked", "thumb_edge"}}, "channel": name}
         for name in channels for t in tracks[name].values()
     ]
     return sorted(items, key=lambda t: t["date"], reverse=True)
@@ -290,19 +339,26 @@ cover_locks: dict[tuple[str, int], asyncio.Lock] = {}
 @app.get("/api/cover/{tid}")
 async def cover(tid: int, channel: str | None = None):
     name = resolve_channel(channel)
-    if tid not in tracks[name]:
+    track = tracks[name].get(tid)
+    if track is None:
         raise HTTPException(404)
+    artwork = artwork_path(name, track)
+    if artwork.is_file():
+        return FileResponse(artwork, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
     p = channel_dirs[name] / "audio" / f"{tid}.jpg"
     if not p.exists():
+        if track.get("cover_checked") and not track["cover"]:
+            raise HTTPException(404)
         async with cover_locks.setdefault((name, tid), asyncio.Lock()):
             if not p.exists():
                 m = await tg.get_messages(name, ids=tid)
-                r = await tg.download_media(m, file=str(p), thumb=-1) if m else None
-                if not r:
+                thumbnail = await tg.download_media(m, file=bytes, thumb=-1) if m else None
+                if not thumbnail:
                     raise HTTPException(404)
-    return FileResponse(
-        p, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"}
-    )
+                tmp = p.with_suffix(".thumb.tmp")
+                tmp.write_bytes(thumbnail)
+                tmp.replace(p)
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
 class Sink(io.RawIOBase):

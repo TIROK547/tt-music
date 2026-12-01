@@ -3,3 +3,4 @@ uvicorn
 telethon
 mutagen>=1.47,<2
 qrcode[png]>=8.2,<9
+Pillow>=11,<13
