@@ -12,6 +12,7 @@ Configure one or more channels to get a searchable library and a ZIP for each ch
 - Streams audio from one or more configured Telegram channels with cover art when available
 - Next track is preloaded, so songs change without a wait
 - Search, sort, favorites (saved in the browser), shuffle, repeat, keyboard shortcuts, lock-screen controls
+- Share a track with a direct link or a downloadable QR code
 - Download individual tracks or a ZIP for each selected channel
 - Responsive: phones, tablets, laptops and big screens, portrait and landscape
 - Listening profile with session history, top tracks and daily playback time
@@ -120,7 +121,14 @@ The visitor limit reads the real client IP from `X-Forwarded-For`, which Caddy s
 
 Open **Settings** to choose your channels, request a channel by emailing
 `dev@tirok.ir`, or switch between Terminal, Spotify, Cyberpunk and Study.
-The `T` shortcut also cycles through the themes.
+The `T` shortcut also cycles through the themes. Terminal uses a warm, compact
+table and amber controls. Spotify uses a cover gallery and floating player.
+Cyberpunk uses a synth display and angled tabs. Study has a paper-like layout
+with serif headings.
+
+Use the share button beside a track to copy its link or download its QR code.
+A shared track is playable even if its channel is outside the recipient's
+library selection, as long as that channel is still configured on the server.
 
 **Profile** shows playback time, your most-listened tracks and listening sessions.
 A session starts in a new tab or page visit. Reloading the tab keeps its current
@@ -148,6 +156,7 @@ and ZIP routes default to the first channel.
 | `GET /api/tracks` | Track list with channel usernames (JSON) |
 | `GET /api/stream/{id}` | Audio stream, supports range requests |
 | `GET /api/download/{id}` | Download one track |
+| `GET /api/share-qr/{id}?channel=<username>` | PNG QR code for the public track link |
 | `GET /api/cover/{id}` | Cover thumbnail, when the post has one |
 | `GET /api/download-all` | ZIP of every track in the channel |
 
