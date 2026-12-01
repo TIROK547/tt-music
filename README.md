@@ -1,4 +1,4 @@
-# TIROK Music
+# TT Music
 
 A small, self-hosted web player for the music posted in a public Telegram channels.
 Configure one or more channels to get a searchable library and a ZIP for each channel.
@@ -65,7 +65,7 @@ All settings are environment variables (in `.env`).
 | `TG_SESSION` | required | Telethon session string from `login.py` |
 | `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
 | `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
-| `SITE_NAME` | `TIROK Music` | Site name in the page title and navigation |
+| `SITE_NAME` | `TT Music` | Site name in the page title and navigation |
 | `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk` or `study`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
 | `FOOTER_LINKS` | empty | Footer links as `Label\|URL`, comma separated. Only `http(s)` links are accepted |

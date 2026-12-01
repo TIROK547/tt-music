@@ -17,7 +17,7 @@ const LS = {
 };
 const CFG = Object.assign(
   {
-    name: "TIROK Music",
+    name: "TT Music",
     channels: [],
     legacyChannel: "",
     theme: "terminal",

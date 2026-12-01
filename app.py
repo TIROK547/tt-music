@@ -31,7 +31,9 @@ CHANNELS = tuple(dict.fromkeys(
 ))
 if not CHANNELS or any(not re.fullmatch(r"[a-z0-9_]+", channel) for channel in CHANNELS):
     raise ValueError("CHANNELS must contain Telegram channel usernames")
-SITE_NAME = os.getenv("SITE_NAME", "TIROK Music").strip() or "TIROK Music"
+SITE_NAME = os.getenv("SITE_NAME", "").strip()
+if not SITE_NAME or SITE_NAME.casefold() == "tirok music":
+    SITE_NAME = "TT Music"
 DEFAULT_THEME = os.getenv("DEFAULT_THEME", "terminal").strip().lower()
 if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study"):
     DEFAULT_THEME = "terminal"
