@@ -1,19 +1,20 @@
 # TIROK Music
 
-A small, self-hosted web player for the music posted in a public Telegram channel.
-Point it at a channel, and it gives you a clean player, a searchable library, and a one-click zip of everything.
+A small, self-hosted web player for the music posted in a public Telegram channels.
+Configure one or more channels to get a searchable library and a ZIP for each channel.
 
-- **Backend:** FastAPI + [Telethon](https://docs.telethon.dev). It reads the channel, caches the audio on disk, and streams it with seeking support.
+- **Backend:** FastAPI + [Telethon](https://docs.telethon.dev). It reads the configured channels, caches the audio on disk, and streams it with seeking support.
 - **Frontend:** plain HTML, CSS and JavaScript (no build step), with four themes: terminal (default), spotify-style, cyberpunk, and a quiet study mode.
 - **Light:** one Python process, no database. A JSON index plus the cached files in `./data`.
 
 ## Features
 
-- Streams audio from a Telegram channel, with cover art when the posts have it
+- Streams audio from one or more configured Telegram channels with cover art when available
 - Next track is preloaded, so songs change without a wait
 - Search, sort, favorites (saved in the browser), shuffle, repeat, keyboard shortcuts, lock-screen controls
-- `GET /api/download-all` streams every track as one zip
+- Download individual tracks or a ZIP for each selected channel
 - Responsive: phones, tablets, laptops and big screens, portrait and landscape
+- Listening profile with session history, top tracks and daily playback time
 - Visitor limit (default 20 distinct visitors per hour)
 - Branding, default theme and footer links are configured in `.env`
 
@@ -64,12 +65,12 @@ All settings are environment variables (in `.env`).
 | `TG_SESSION` | required | Telethon session string from `login.py` |
 | `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
 | `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
-| `SITE_NAME` | `TIROK Music` | Page title, header, and boot text. In the terminal theme it becomes a prompt such as `tirok-music:~$`, in cyberpunk `TIROK//MUSIC` |
+| `SITE_NAME` | `TIROK Music` | Site name in the page title and navigation |
 | `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk` or `study`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
 | `FOOTER_LINKS` | empty | Footer links as `Label\|URL`, comma separated. Only `http(s)` links are accepted |
 | `MAX_USERS_PER_HOUR` | `20` | Distinct visitors (by IP) allowed within a rolling hour |
-| `SYNC_SECONDS` | `900` | How often the channel is re-scanned |
+| `SYNC_SECONDS` | `900` | How often the channels are re-scanned |
 | `PREFETCH` | `1` | `1` downloads all tracks in the background, `0` only when played |
 | `DATA_DIR` | `/data` | Where the index and cached audio live |
 | `SITE_ADDRESS` | `music.tirok.ir` | Domain for the optional Caddy service |
@@ -115,16 +116,15 @@ Caddy then gets a free, trusted Let's Encrypt certificate automatically (DNS mus
 
 The visitor limit reads the real client IP from `X-Forwarded-For`, which Caddy sets. If you use another proxy, make sure it sets that header, and keep port 8000 bound to `127.0.0.1` so nobody can reach the app directly and fake it.
 
-## Themes and customizing
+## Settings and listening history
 
-- **terminal** (default): amber phosphor on black, CRT scanlines, block-character visualizer.
-- **spotify**: dark grey with green accents, rounded cards, backdrop tinted by the cover art. It borrows the feel, not the exact design.
-- **cyberpunk**: neon city skyline, rain, ring and wave visualizers, glitching title.
-- **study**: soft dusk colors, a slowly turning cover, almost no controls.
+Open **Settings** to choose your channels, request a channel by emailing
+`dev@tirok.ir`, or switch between Terminal, Spotify, Cyberpunk and Study.
+The `T` shortcut also cycles through the themes.
 
-The theme buttons are in the header, and `T` cycles through them.
-
-To change colors or add a theme, edit `static/style.css`. Each theme is a block of CSS variables at the top (`[data-theme=study]{ ... }`) plus a few layout overrides further down. A new theme also needs an entry in the `TH` object near the top of `static/app.js` (heading text, visualizer modes) and a button in `templates/index.html`.
+**Profile** shows playback time, your most-listened tracks and listening sessions.
+A session starts in a new tab or page visit. Reloading the tab keeps its current
+session. Settings and listening history are saved in that browser.
 
 ## Visitor limit
 
@@ -138,14 +138,18 @@ At most `MAX_USERS_PER_HOUR` distinct IPs can use the site within a rolling hour
 
 ## API
 
+Pass `?channel=<username>` to target a configured channel. The track list includes
+all configured channels if the parameter is omitted. Stream, cover, download
+and ZIP routes default to the first channel.
+
 | Endpoint | Description |
 |---|---|
 | `GET /` | The player page |
-| `GET /api/tracks` | Track list (JSON) |
+| `GET /api/tracks` | Track list with channel usernames (JSON) |
 | `GET /api/stream/{id}` | Audio stream, supports range requests |
 | `GET /api/download/{id}` | Download one track |
 | `GET /api/cover/{id}` | Cover thumbnail, when the post has one |
-| `GET /api/download-all` | Zip of every track |
+| `GET /api/download-all` | ZIP of every track in the channel |
 
 ## Keyboard shortcuts
 
