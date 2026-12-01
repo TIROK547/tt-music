@@ -24,7 +24,13 @@ from media_duration import read_duration
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION = os.environ["TG_SESSION"]
-CHANNEL = os.getenv("CHANNEL", "tirok_words").strip().lstrip("@")
+LEGACY_CHANNEL = (os.getenv("CHANNEL", "").strip().lstrip("@") or "tirok_words").lower()
+CHANNELS = tuple(dict.fromkeys(
+    part.strip().lstrip("@").lower()
+    for part in (os.getenv("CHANNELS") or LEGACY_CHANNEL).split(",") if part.strip()
+))
+if not CHANNELS or any(not re.fullmatch(r"[a-z0-9_]+", channel) for channel in CHANNELS):
+    raise ValueError("CHANNELS must contain Telegram channel usernames")
 SITE_NAME = os.getenv("SITE_NAME", "TIROK Music").strip() or "TIROK Music"
 DEFAULT_THEME = os.getenv("DEFAULT_THEME", "terminal").strip().lower()
 if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study"):
@@ -32,13 +38,17 @@ if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study"):
 FOOTER_TEXT = os.getenv("FOOTER_TEXT", "").strip()
 FOOTER_LINKS = os.getenv("FOOTER_LINKS", "")  # "Label|https://url,Label 2|https://url2"
 BASE = Path(__file__).resolve().parent
-channel_title = ""
+channel_titles: dict[str, str] = {}
 SYNC_SECONDS = int(os.getenv("SYNC_SECONDS", "900"))
 PREFETCH = os.getenv("PREFETCH", "1") == "1"
 MAX_USERS = int(os.getenv("MAX_USERS_PER_HOUR", "20"))
 DATA = Path(os.getenv("DATA_DIR", "/data"))
-AUDIO = DATA / "audio"
-AUDIO.mkdir(parents=True, exist_ok=True)
+channel_dirs = {
+    channel: DATA if channel == LEGACY_CHANNEL else DATA / "channels" / channel
+    for channel in CHANNELS
+}
+for directory in channel_dirs.values():
+    (directory / "audio").mkdir(parents=True, exist_ok=True)
 
 tg = TelegramClient(StringSession(SESSION), API_ID, API_HASH)
 
@@ -53,8 +63,8 @@ def parse_links(raw: str) -> list[dict]:
     return out
 
 
-tracks: dict[int, dict] = {}
-locks: dict[int, asyncio.Lock] = {}
+tracks: dict[str, dict[int, dict]] = {channel: {} for channel in CHANNELS}
+locks: dict[tuple[str, int], asyncio.Lock] = {}
 sem = asyncio.Semaphore(2)
 
 
@@ -66,26 +76,35 @@ def label(t: dict) -> str:
     return (f'{t["artist"]} - {t["title"]}' if t["artist"] else t["title"]) + t["ext"]
 
 
-def save_index():
-    tmp = DATA / "index.tmp"
-    tmp.write_text(json.dumps(list(tracks.values())))
-    tmp.replace(DATA / "index.json")
+def resolve_channel(channel: str | None) -> str:
+    if channel is None:
+        return CHANNELS[0]
+    if channel not in tracks:
+        raise HTTPException(404, "unknown channel")
+    return channel
 
 
-async def sync():
+def save_index(channel: str):
+    directory = channel_dirs[channel]
+    tmp = directory / "index.tmp"
+    tmp.write_text(json.dumps(list(tracks[channel].values())))
+    tmp.replace(directory / "index.json")
+
+
+async def sync(channel: str):
     out = {}
-    async for m in tg.iter_messages(CHANNEL, filter=InputMessagesFilterMusic):
+    async for m in tg.iter_messages(channel, filter=InputMessagesFilterMusic):
         f = m.file
         if not f:
             continue
         ext = f.ext or ".mp3"
         duration = f.duration or 0
         if not duration:
-            previous = tracks.get(m.id, {})
+            previous = tracks[channel].get(m.id, {})
             if previous.get("document_id") == getattr(m.document, "id", None):
                 duration = previous.get("duration", 0)
             if not duration:
-                duration = await asyncio.to_thread(read_duration, AUDIO / f"{m.id}{ext}")
+                duration = await asyncio.to_thread(read_duration, channel_dirs[channel] / "audio" / f"{m.id}{ext}")
         out[m.id] = {
             "id": m.id,
             "title": f.title or (Path(f.name).stem if f.name else f"Track {m.id}"),
@@ -97,63 +116,70 @@ async def sync():
             "date": m.date.isoformat(),
             "cover": bool(getattr(m.document, "thumbs", None)),
         }
-    if out:
-        tracks.clear()
-        tracks.update(out)
-        save_index()
+    current = tracks[channel]
+    for tid, track in out.items():
+        previous = current.get(tid)
+        if not track["duration"] and previous and previous.get("document_id") == track["document_id"]:
+            track["duration"] = previous["duration"]
+    tracks[channel] = out
+    save_index(channel)
 
 
-async def ensure(tid: int) -> Path:
-    if tid not in tracks:
+async def ensure(channel: str, tid: int) -> Path:
+    track = tracks[channel].get(tid)
+    if track is None:
         raise HTTPException(404, "unknown track")
-    p = AUDIO / f"{tid}{tracks[tid]['ext']}"
+    p = channel_dirs[channel] / "audio" / f"{tid}{track['ext']}"
     if p.exists():
         return p
-    async with locks.setdefault(tid, asyncio.Lock()):
+    async with locks.setdefault((channel, tid), asyncio.Lock()):
         if p.exists():
             return p
         async with sem:
-            m = await tg.get_messages(CHANNEL, ids=tid)
+            m = await tg.get_messages(channel, ids=tid)
             if not m or not m.file:
                 raise HTTPException(404, "message gone")
             tmp = p.with_suffix(".part")
             await tg.download_media(m, file=str(tmp))
             tmp.rename(p)
-            if not tracks.get(tid, {}).get("duration"):
-                duration = await asyncio.to_thread(read_duration, p)
-                if duration and tid in tracks:
-                    tracks[tid]["duration"] = duration
-                    save_index()
+        if not track["duration"]:
+            duration = await asyncio.to_thread(read_duration, p)
+            current = tracks[channel].get(tid)
+            if duration and current and current.get("document_id") == track.get("document_id"):
+                current["duration"] = duration
+                save_index(channel)
     return p
 
 
 async def worker():
     while True:
-        try:
-            await sync()
-            if PREFETCH:
-                for tid in sorted(tracks, reverse=True):
-                    await ensure(tid)
-        except Exception as e:
-            print("sync error:", repr(e))
+        for channel in CHANNELS:
+            try:
+                if channel not in channel_titles:
+                    entity = await tg.get_entity(channel)
+                    channel_titles[channel] = getattr(entity, "title", "") or ""
+                await sync(channel)
+            except Exception as error:
+                print(f"sync error for @{channel}:", repr(error))
+        if PREFETCH:
+            for channel in CHANNELS:
+                for tid in sorted(tracks[channel], reverse=True):
+                    try:
+                        await ensure(channel, tid)
+                    except Exception as error:
+                        print(f"prefetch error for @{channel}/{tid}:", repr(error))
         await asyncio.sleep(SYNC_SECONDS)
 
 
 @asynccontextmanager
 async def lifespan(_):
-    idx = DATA / "index.json"
-    if idx.exists():
-        for t in json.loads(idx.read_text()):
-            tracks[t["id"]] = t
+    for channel, directory in channel_dirs.items():
+        idx = directory / "index.json"
+        if idx.exists():
+            tracks[channel] = {t["id"]: t for t in json.loads(idx.read_text())}
     await tg.connect()
     if not await tg.is_user_authorized():
         raise RuntimeError("TG_SESSION is invalid or expired")
-    global channel_title
-    try:
-        ent = await tg.get_entity(CHANNEL)
-        channel_title = getattr(ent, "title", "") or ""
-    except Exception as e:
-        print("could not resolve channel:", repr(e))
     task = asyncio.create_task(worker())
     yield
     task.cancel()
@@ -219,35 +245,42 @@ app.add_middleware(UserLimit)
 
 
 @app.get("/api/tracks")
-async def list_tracks():
-    return [{k: v for k, v in t.items() if k != "document_id"}
-            for t in sorted(tracks.values(), key=lambda t: t["id"], reverse=True)]
+async def list_tracks(channel: str | None = None):
+    channels = [resolve_channel(channel)] if channel is not None else CHANNELS
+    items = [
+        {**{k: v for k, v in t.items() if k != "document_id"}, "channel": name}
+        for name in channels for t in tracks[name].values()
+    ]
+    return sorted(items, key=lambda t: t["date"], reverse=True)
 
 
 @app.get("/api/stream/{tid}")
-async def stream(tid: int):
-    p = await ensure(tid)
+async def stream(tid: int, channel: str | None = None):
+    p = await ensure(resolve_channel(channel), tid)
     return FileResponse(p, media_type=mimetypes.guess_type(p.name)[0] or "audio/mpeg")
 
 
 @app.get("/api/download/{tid}")
-async def download(tid: int):
-    p = await ensure(tid)
-    return FileResponse(p, filename=safe(label(tracks[tid])))
+async def download(tid: int, channel: str | None = None):
+    name = resolve_channel(channel)
+    track = tracks[name].get(tid)
+    p = await ensure(name, tid)
+    return FileResponse(p, filename=safe(label(track)))
 
 
-cover_locks: dict[int, asyncio.Lock] = {}
+cover_locks: dict[tuple[str, int], asyncio.Lock] = {}
 
 
 @app.get("/api/cover/{tid}")
-async def cover(tid: int):
-    if tid not in tracks:
+async def cover(tid: int, channel: str | None = None):
+    name = resolve_channel(channel)
+    if tid not in tracks[name]:
         raise HTTPException(404)
-    p = AUDIO / f"{tid}.jpg"
+    p = channel_dirs[name] / "audio" / f"{tid}.jpg"
     if not p.exists():
-        async with cover_locks.setdefault(tid, asyncio.Lock()):
+        async with cover_locks.setdefault((name, tid), asyncio.Lock()):
             if not p.exists():
-                m = await tg.get_messages(CHANNEL, ids=tid)
+                m = await tg.get_messages(name, ids=tid)
                 r = await tg.download_media(m, file=str(p), thumb=-1) if m else None
                 if not r:
                     raise HTTPException(404)
@@ -281,12 +314,13 @@ zip_sem = asyncio.Semaphore(2)
 
 
 @app.get("/api/download-all")
-async def download_all():
+async def download_all(channel: str | None = None):
+    channel_name = resolve_channel(channel)
     if zip_sem.locked():
         raise HTTPException(
             429, "Too many bulk downloads running, try again in a few minutes"
         )
-    items = sorted(tracks.values(), key=lambda t: t["id"])
+    items = sorted(tracks[channel_name].values(), key=lambda t: t["id"])
 
     async def gen():
         async with zip_sem:
@@ -295,7 +329,7 @@ async def download_all():
             used = set()
             for t in items:
                 try:
-                    p = await ensure(t["id"])
+                    p = await ensure(channel_name, t["id"])
                 except Exception:
                     continue
                 name = safe(label(t))
@@ -316,7 +350,7 @@ async def download_all():
     return StreamingResponse(
         gen(),
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="tirok_words.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="{channel_name}.zip"'},
     )
 
 
@@ -324,8 +358,8 @@ async def download_all():
 async def index():
     cfg = {
         "name": SITE_NAME,
-        "channel": CHANNEL,
-        "channelTitle": channel_title,
+        "channels": [{"id": name, "title": channel_titles.get(name, "")} for name in CHANNELS],
+        "legacyChannel": LEGACY_CHANNEL,
         "theme": DEFAULT_THEME,
         "footerText": FOOTER_TEXT,
         "footerLinks": parse_links(FOOTER_LINKS),

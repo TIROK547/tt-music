@@ -33,7 +33,7 @@ You need a Telegram account (it reads the channel through the normal user API) a
    ```bash
    cp .env.example .env
    ```
-   Fill in `API_ID`, `API_HASH`, `TG_SESSION` (paste only the long value after the `=`), and `CHANNEL`.
+   Fill in `API_ID`, `API_HASH`, `TG_SESSION` (paste only the long value after the `=`), and `CHANNELS` (or `CHANNEL` for one channel).
 4. **Run:**
    ```bash
    docker compose up -d --build
@@ -62,7 +62,8 @@ All settings are environment variables (in `.env`).
 |---|---|---|
 | `API_ID`, `API_HASH` | required | Telegram API credentials |
 | `TG_SESSION` | required | Telethon session string from `login.py` |
-| `CHANNEL` | `tirok_words` | Public channel username, without `@` |
+| `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
+| `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
 | `SITE_NAME` | `TIROK Music` | Page title, header, and boot text. In the terminal theme it becomes a prompt such as `tirok-music:~$`, in cyberpunk `TIROK//MUSIC` |
 | `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk` or `study`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
