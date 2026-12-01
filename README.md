@@ -4,7 +4,7 @@ A small, self-hosted web player for the music posted in a public Telegram channe
 Configure one or more channels to get a searchable library and a ZIP for each channel.
 
 - **Backend:** FastAPI + [Telethon](https://docs.telethon.dev). It reads the configured channels, caches the audio on disk, and streams it with seeking support.
-- **Frontend:** plain HTML, CSS and JavaScript (no build step), with four themes: terminal (default), spotify-style, cyberpunk, and a quiet study mode.
+- **Frontend:** plain HTML, CSS and JavaScript (no build step), with five themes: Terminal (default), Spotify-inspired, Cyberpunk, Study, and Arcade.
 - **Light:** one Python process, no database. A JSON index plus the cached files in `./data`.
 
 ## Features
@@ -70,7 +70,7 @@ All settings are environment variables (in `.env`).
 | `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
 | `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
 | `SITE_NAME` | `TT Music` | Site name in the page title and navigation |
-| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk` or `study`. Visitors can switch, and their choice is remembered |
+| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk`, `study` or `arcade`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
 | `FOOTER_LINKS` | empty | Footer links as `Label\|URL`, comma separated. Only `http(s)` links are accepted |
 | `MAX_USERS_PER_HOUR` | `20` | Distinct visitors (by IP) allowed within a rolling hour |
@@ -123,12 +123,12 @@ The visitor limit reads the real client IP from `X-Forwarded-For`, which Caddy s
 ## Settings and listening history
 
 Open **Settings** to choose your channels, request a channel by emailing
-`dev@tirok.ir`, or switch between Terminal, Spotify, Cyberpunk and Study.
+`dev@tirok.ir`, or switch between Terminal, Spotify, Cyberpunk, Study and Arcade.
 The `T` shortcut also cycles through the themes. Terminal uses warm amber
 controls and pixel art for missing cover images. Spotify uses a cover gallery
 and floating player.
 Cyberpunk uses a synth display and angled tabs. Study has a paper-like layout
-with serif headings.
+with serif headings. Arcade uses an amber cabinet, a marquee, and a pixel equalizer.
 
 Open the track’s menu to play it next, download it, or share its link and QR
 code. Selecting another track to play next replaces the current selection.
