@@ -19,6 +19,8 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.tl.types import InputMessagesFilterMusic
 
+from media_duration import read_duration
+
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION = os.environ["TG_SESSION"]
@@ -64,6 +66,12 @@ def label(t: dict) -> str:
     return (f'{t["artist"]} - {t["title"]}' if t["artist"] else t["title"]) + t["ext"]
 
 
+def save_index():
+    tmp = DATA / "index.tmp"
+    tmp.write_text(json.dumps(list(tracks.values())))
+    tmp.replace(DATA / "index.json")
+
+
 async def sync():
     out = {}
     async for m in tg.iter_messages(CHANNEL, filter=InputMessagesFilterMusic):
@@ -71,11 +79,19 @@ async def sync():
         if not f:
             continue
         ext = f.ext or ".mp3"
+        duration = f.duration or 0
+        if not duration:
+            previous = tracks.get(m.id, {})
+            if previous.get("document_id") == getattr(m.document, "id", None):
+                duration = previous.get("duration", 0)
+            if not duration:
+                duration = await asyncio.to_thread(read_duration, AUDIO / f"{m.id}{ext}")
         out[m.id] = {
             "id": m.id,
             "title": f.title or (Path(f.name).stem if f.name else f"Track {m.id}"),
             "artist": f.performer or "",
-            "duration": f.duration or 0,
+            "duration": duration,
+            "document_id": getattr(m.document, "id", None),
             "size": f.size or 0,
             "ext": ext,
             "date": m.date.isoformat(),
@@ -84,7 +100,7 @@ async def sync():
     if out:
         tracks.clear()
         tracks.update(out)
-        (DATA / "index.json").write_text(json.dumps(list(out.values())))
+        save_index()
 
 
 async def ensure(tid: int) -> Path:
@@ -103,6 +119,11 @@ async def ensure(tid: int) -> Path:
             tmp = p.with_suffix(".part")
             await tg.download_media(m, file=str(tmp))
             tmp.rename(p)
+            if not tracks.get(tid, {}).get("duration"):
+                duration = await asyncio.to_thread(read_duration, p)
+                if duration and tid in tracks:
+                    tracks[tid]["duration"] = duration
+                    save_index()
     return p
 
 
@@ -199,7 +220,8 @@ app.add_middleware(UserLimit)
 
 @app.get("/api/tracks")
 async def list_tracks():
-    return sorted(tracks.values(), key=lambda t: t["id"], reverse=True)
+    return [{k: v for k, v in t.items() if k != "document_id"}
+            for t in sorted(tracks.values(), key=lambda t: t["id"], reverse=True)]
 
 
 @app.get("/api/stream/{tid}")
