@@ -71,7 +71,7 @@ All settings are environment variables (in `.env`).
 | `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
 | `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
 | `SITE_NAME` | `TT Music` | Site name in the page title and navigation |
-| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk`, `study`, `arcade`, `minecraft`, `omarchy`, or `windows11`. Visitors can switch, and their choice is remembered |
+| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk`, `study`, `arcade`, `minecraft`, `omarchy`, `windows11`, or `vicecity`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
 | `FOOTER_LINKS` | empty | Footer links as `Label\|URL`, comma separated. Only `http(s)` links are accepted |
 | `MAX_USERS_PER_HOUR` | `20` | Distinct visitors (by IP) allowed within a rolling hour |
