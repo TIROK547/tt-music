@@ -36,6 +36,9 @@ const TH = {
   cyberpunk: { viz: ["ring", "bars", "wave", "off"], city: true },
   study: { viz: ["calm", "off"] },
   arcade: { viz: ["ascii", "scope", "off"], band: 0.82, pixelArt: true },
+  minecraft: { viz: ["bars", "scope", "off"], band: 0.78, artwork: "/static/minecraft-cover.svg" },
+  omarchy: { viz: ["scope", "ascii", "off"], band: 0.78 },
+  windows11: { viz: ["wave", "calm", "off"] },
 };
 const THEMES = Object.keys(TH);
 
@@ -155,7 +158,7 @@ function setTheme(n) {
   S.viz = 0;
   LS.set("theme", n);
   document.documentElement.dataset.theme = n;
-  if (TH[n].pixelArt) $("#idle-art").src = pixelArt();
+  if (TH[n].artwork || TH[n].pixelArt) $("#idle-art").src = TH[n].artwork || pixelArt();
   if (currentTrack) {
     for (const img of $$("[data-fallback]")) img.src = fallbackArt(currentTrack);
   }
@@ -237,7 +240,7 @@ function pixelArt() {
   return (sunset = canvas.toDataURL());
 }
 
-const fallbackArt = (t) => TH[S.theme].pixelArt ? pixelArt() : genArt(t);
+const fallbackArt = (t) => TH[S.theme].artwork || (TH[S.theme].pixelArt ? pixelArt() : genArt(t));
 const coverUrl = (t) => mediaUrl("cover", t.id) + "&v=2";
 const coverSrc = (t) => t.cover ? coverUrl(t) : genArt(t);
 
@@ -430,6 +433,7 @@ function deck(t) {
   }
   renderNext();
   favUI();
+  if (trackChanged) refreshLyrics();
   if ("mediaSession" in navigator)
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.title,
@@ -707,6 +711,7 @@ A.forEach((a) => {
     $("#du").textContent = durationLabel(
       Number.isFinite(a.duration) && a.duration > 0 ? a.duration : durationOf(t),
     );
+    refreshLyrics();
   });
   a.ondurationchange = updateDuration;
   a.onloadedmetadata = g(() => {
@@ -730,6 +735,7 @@ A.forEach((a) => {
     } else step(1);
   });
   a.ontimeupdate = g(() => {
+    updateLyricLine(a.currentTime);
     if (refreshSleepTimer()) return;
     recordListening(a);
     if (!drag) {
@@ -836,6 +842,109 @@ const dockExpand = $("#dock-expand");
 const playerMotionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 const fullPlayerClip = "inset(0% 0% 0% 0% round 0px)";
 let fullPlayerOpener, playerOrigin, playerAnimation = null, playerClosing = false;
+const lyricsToggle = $("#lyrics-toggle");
+const lyricsPanel = $("#lyrics-panel");
+const lyricsStatus = $("#lyrics-status");
+const lyricsList = $("#lyrics-lines");
+const lyricsText = $("#lyrics-text");
+let showLyrics = false, allLyrics = false, lyricsKey = null, lyricsRequest = null, lyricCues = [], activeLyric = -2;
+
+function renderLyricWindow(index, animate = false) {
+  const previous = lyricCues.findLastIndex((cue, position) => position < index && cue.row);
+  const next = lyricCues.findIndex((cue, position) => position > index && cue.row);
+  const rows = [previous, index, next].map((position) => lyricCues[position]?.row).filter(Boolean);
+  const oldPositions = animate ? new Map([...lyricsList.children].filter((row) => !row.hidden)
+    .map((row) => [row, row.getBoundingClientRect().top])) : null;
+  for (const row of lyricsList.children) {
+    row.getAnimations().forEach((animation) => animation.cancel());
+    row.hidden = !allLyrics && !rows.includes(row);
+  }
+  if (!oldPositions) return;
+  for (const row of rows) {
+    const top = row.getBoundingClientRect().top;
+    const shift = oldPositions.has(row) ? oldPositions.get(row) - top : row.offsetHeight * Math.sign(index - activeLyric);
+    row.animate([{ transform: `translateY(${shift}px)`, opacity: oldPositions.has(row) ? 1 : 0 },
+      { transform: "translateY(0)", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,.7,.25,1)" });
+  }
+}
+
+function updateLyricLine(time) {
+  if (lyricsPanel.hidden || !lyricCues.length) return;
+  const index = lyricCues.findLastIndex((cue) => cue.time <= time);
+  if (index === activeLyric) return;
+  lyricCues[activeLyric]?.row?.removeAttribute("aria-current");
+  lyricCues[index]?.row?.setAttribute("aria-current", "true");
+  if (!allLyrics) renderLyricWindow(index, activeLyric !== -2 && !playerMotionPreference.matches);
+  activeLyric = index;
+}
+
+function toggleAllLyrics() {
+  if (!lyricCues.length) return;
+  allLyrics = !allLyrics;
+  lyricsList.classList.toggle("all-lyrics", allLyrics);
+  renderLyricWindow(activeLyric);
+  const row = lyricCues[activeLyric]?.row;
+  lyricsList.scrollTop = allLyrics && row ? row.offsetTop - lyricsList.clientHeight / 3 : 0;
+}
+
+lyricsList.ondblclick = toggleAllLyrics;
+
+async function refreshLyrics() {
+  lyricsToggle.disabled = !currentTrack;
+  const visible = Boolean(currentTrack && showLyrics && fullPlayer.open);
+  lyricsToggle.setAttribute("aria-pressed", String(visible));
+  fullPlayer.classList.toggle("show-lyrics", visible);
+  lyricsPanel.hidden = !visible;
+  const duration = currentTrack?.duration > 0 ? 0 :
+    (au.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(au.duration) ? au.duration.toFixed(2) : 0);
+  const key = visible ? mediaUrl("lyrics", currentTrack.id) + (duration ? `&duration=${duration}` : "") : null;
+  if (key === lyricsKey) return;
+  lyricsRequest?.abort();
+  lyricsKey = key;
+  lyricCues = [];
+  activeLyric = -2;
+  allLyrics = false;
+  lyricsList.classList.remove("all-lyrics");
+  lyricsList.replaceChildren();
+  lyricsList.hidden = lyricsText.hidden = true;
+  if (!visible) return;
+  lyricsList.scrollTop = lyricsText.scrollTop = 0;
+  lyricsStatus.textContent = "Finding lyrics…";
+  const controller = lyricsRequest = new AbortController();
+  try {
+    const response = await fetch(key, { signal: controller.signal });
+    if (!response.ok) throw new Error("Lyrics request failed");
+    const result = await response.json();
+    if (controller.signal.aborted) return;
+    if (result.status === "synced") {
+      lyricCues = result.lines.map(({ time, text }) => {
+        const row = text ? document.createElement("li") : null;
+        if (row) {
+          row.dir = "auto";
+          row.textContent = text;
+          lyricsList.append(row);
+        }
+        return { time, row };
+      });
+      lyricsStatus.textContent = "";
+      lyricsList.hidden = false;
+      updateLyricLine(au.currentTime);
+    } else if (result.status === "plain") {
+      lyricsStatus.textContent = "Lyrics · no timing available";
+      lyricsText.textContent = result.text;
+      lyricsText.hidden = false;
+    } else {
+      lyricsStatus.textContent = result.status === "instrumental" ? "Instrumental track" : "No matching lyrics found";
+    }
+  } catch {
+    if (!controller.signal.aborted) lyricsStatus.textContent = "Could not load lyrics. Toggle Lyrics to retry.";
+  }
+}
+
+lyricsToggle.onclick = () => {
+  showLyrics = !showLyrics;
+  refreshLyrics();
+};
 
 function playerClipFrom(opener) {
   const { top, right, bottom, left } = opener.getBoundingClientRect();
@@ -850,6 +959,7 @@ function openFullPlayer(opener) {
   playerOrigin = playerClipFrom(playerDock.contains(opener) ? playerDock : opener);
   $(".full-player-content").append(nowPanel, playerDock, $("#toast"));
   fullPlayer.showModal();
+  refreshLyrics();
   fullPlayer.scrollTop = 0;
   if (!playerMotionPreference.matches) {
     playerAnimation = fullPlayer.animate(
@@ -881,6 +991,7 @@ fullPlayer.querySelector("form").addEventListener("submit", minimizeFullPlayer);
 
 fullPlayer.addEventListener("close", () => {
   if (fullPlayer.open) return;
+  refreshLyrics();
   playerAnimation?.cancel();
   playerAnimation = null;
   playerClosing = false;

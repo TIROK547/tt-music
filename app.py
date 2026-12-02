@@ -11,10 +11,11 @@ import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import qrcode
 from qrcode.image.pure import PyPNGImage
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +24,7 @@ from telethon.sessions import StringSession
 from telethon.tl.types import InputMessagesFilterMusic
 
 from cover_art import read_embedded_cover, thumbnail_edge
+from lyrics import find_lyrics
 from media_duration import read_duration
 
 API_ID = int(os.environ["API_ID"])
@@ -39,7 +41,7 @@ SITE_NAME = os.getenv("SITE_NAME", "").strip()
 if not SITE_NAME or SITE_NAME.casefold() == "tirok music":
     SITE_NAME = "TT Music"
 DEFAULT_THEME = os.getenv("DEFAULT_THEME", "terminal").strip().lower()
-if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study", "arcade"):
+if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study", "arcade", "minecraft", "omarchy", "windows11"):
     DEFAULT_THEME = "terminal"
 FOOTER_TEXT = os.getenv("FOOTER_TEXT", "").strip()
 FOOTER_LINKS = os.getenv("FOOTER_LINKS", "")  # "Label|https://url,Label 2|https://url2"
@@ -226,7 +228,7 @@ async def worker():
 
 
 @asynccontextmanager
-async def lifespan(_):
+async def lifespan(app: FastAPI):
     for channel, directory in channel_dirs.items():
         idx = directory / "index.json"
         if idx.exists():
@@ -235,9 +237,13 @@ async def lifespan(_):
     if not await tg.is_user_authorized():
         raise RuntimeError("TG_SESSION is invalid or expired")
     task = asyncio.create_task(worker())
-    yield
-    task.cancel()
-    await tg.disconnect()
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            app.state.http = client
+            yield
+    finally:
+        task.cancel()
+        await tg.disconnect()
 
 
 # ---- visitor limit: at most MAX_USERS distinct IPs active within the last hour ----
@@ -307,6 +313,26 @@ async def share_qr(request: Request, tid: int, channel: str):
     buffer = io.BytesIO()
     image.save(buffer)
     return Response(buffer.getvalue(), media_type="image/png")
+
+
+@app.get("/api/lyrics/{tid}")
+async def track_lyrics(
+    request: Request, response: Response, tid: int, channel: str,
+    duration: float = Query(0, ge=0, le=86400),
+):
+    track = tracks[resolve_channel(channel)].get(tid)
+    if track is None:
+        raise HTTPException(404, "unknown track")
+    try:
+        async with asyncio.timeout(18):
+            result = await find_lyrics(request.app.state.http, track["title"], track["artist"], track.get("duration") or duration)
+    except (TimeoutError, httpx.HTTPError, ValueError) as error:
+        retry = error.response.headers.get("Retry-After") if isinstance(error, httpx.HTTPStatusError) else None
+        headers = {"Retry-After": retry} if retry else None
+        raise HTTPException(503, "Lyrics service temporarily unavailable", headers=headers) from error
+    lifetime = 300 if result["status"] == "missing" else 3600
+    response.headers["Cache-Control"] = f"private, max-age={lifetime}"
+    return result
 
 
 @app.get("/api/tracks")

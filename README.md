@@ -14,6 +14,7 @@ Configure one or more channels to get a searchable library and a ZIP for each ch
 - Next track is preloaded, so songs change without a wait
 - Search, sort, favorites (saved in the browser), shuffle, repeat, keyboard shortcuts, lock-screen controls
 - Open the full-screen player from the dock or the current track
+- Open **Lyrics** in the full-screen player for three synced lines or plain text from LRCLIB. Double-click the synced text for the full scrollable lyrics.
 - Track menu for Play next, Download, and sharing a direct link or QR code
 - Playback settings for a sleep timer and a 0–15 second crossfade
 - Download individual tracks from the library or channel ZIPs from Settings
@@ -70,7 +71,7 @@ All settings are environment variables (in `.env`).
 | `CHANNELS` | falls back to `CHANNEL` | Comma-separated public Telegram channel usernames, e.g. `tirok_words,second_channel` |
 | `CHANNEL` | `tirok_words` | Single-channel fallback and the owner of the previous release’s cached index and audio |
 | `SITE_NAME` | `TT Music` | Site name in the page title and navigation |
-| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk`, `study` or `arcade`. Visitors can switch, and their choice is remembered |
+| `DEFAULT_THEME` | `terminal` | `terminal`, `spotify`, `cyberpunk`, `study`, `arcade`, `minecraft`, `omarchy`, or `windows11`. Visitors can switch, and their choice is remembered |
 | `FOOTER_TEXT` | empty | Text shown in the footer |
 | `FOOTER_LINKS` | empty | Footer links as `Label\|URL`, comma separated. Only `http(s)` links are accepted |
 | `MAX_USERS_PER_HOUR` | `20` | Distinct visitors (by IP) allowed within a rolling hour |
@@ -162,6 +163,7 @@ and ZIP routes default to the first channel.
 |---|---|
 | `GET /` | The player page |
 | `GET /api/tracks` | Track list with channel usernames (JSON) |
+| `GET /api/lyrics/{id}?channel=<username>` | Find lyrics for a track in LRCLIB (JSON) |
 | `GET /api/stream/{id}` | Audio stream, supports range requests |
 | `GET /api/download/{id}` | Download one track |
 | `GET /api/share-qr/{id}?channel=<username>` | PNG QR code for the public track link |

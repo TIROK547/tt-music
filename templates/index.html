@@ -14,7 +14,7 @@
       window.__CFG={{CONFIG}};
       try {
         const theme = JSON.parse(localStorage.getItem("tw_theme"));
-        if (["terminal", "spotify", "cyberpunk", "study", "arcade"].includes(theme)) {
+        if (["terminal", "spotify", "cyberpunk", "study", "arcade", "minecraft", "omarchy", "windows11"].includes(theme)) {
           document.documentElement.dataset.theme = theme;
         }
       } catch {}
@@ -88,9 +88,16 @@
               <button type="button" class="art-expand" id="art-expand" aria-label="Open full-screen player" aria-haspopup="dialog" aria-controls="full-player"><span data-ic="expand"></span></button>
             </div>
             <div class="now-details">
-              <h3 id="ttl">Nothing playing</h3>
-              <p id="art">Choose a track from the library.</p>
-              <p id="src"></p>
+              <div class="now-track-info">
+                <h3 id="ttl" dir="auto">Nothing playing</h3>
+                <p id="art" dir="auto">Choose a track from the library.</p>
+                <p id="src"></p>
+              </div>
+              <section id="lyrics-panel" class="lyrics-panel" aria-label="Lyrics" hidden>
+                <p id="lyrics-status" role="status"></p>
+                <ol id="lyrics-lines" tabindex="0" aria-label="Synced lyrics" hidden></ol>
+                <p id="lyrics-text" dir="auto" tabindex="0" hidden></p>
+              </section>
               <div class="up-next" id="up-next" hidden><h3>Up next</h3><div id="nxt"></div></div>
             </div>
           </section>
@@ -134,6 +141,9 @@
               <button data-th="cyberpunk" aria-pressed="false"><i></i>Cyberpunk</button>
               <button data-th="study" aria-pressed="false"><i></i>Study</button>
               <button data-th="arcade" aria-pressed="false"><i></i>Arcade</button>
+              <button data-th="minecraft" aria-pressed="false"><i></i>Minecraft</button>
+              <button data-th="omarchy" aria-pressed="false"><i></i>Omarchy</button>
+              <button data-th="windows11" aria-pressed="false"><i></i>Windows 11</button>
             </div>
           </section>
           <section class="settings-section" aria-labelledby="playback-title">
@@ -220,7 +230,10 @@
       <div class="full-player-content">
         <header class="dialog-head">
           <h2 id="full-player-title">Music player</h2>
-          <form method="dialog"><button class="btn" aria-label="Minimize full-screen player" autofocus><span data-ic="minimize"></span>Minimize</button></form>
+          <div class="player-header-actions">
+            <button type="button" class="btn" id="lyrics-toggle" aria-pressed="false" aria-controls="lyrics-panel" disabled>Lyrics</button>
+            <form method="dialog"><button class="btn" aria-label="Minimize full-screen player" autofocus><span data-ic="minimize"></span>Minimize</button></form>
+          </div>
         </header>
       </div>
     </dialog>
