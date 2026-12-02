@@ -14,7 +14,7 @@ Configure one or more channels to get a searchable library and a ZIP for each ch
 - Next track is preloaded, so songs change without a wait
 - Search, sort, favorites (saved in the browser), shuffle, repeat, keyboard shortcuts, lock-screen controls
 - Open the full-screen player from the dock or the current track
-- Open **Lyrics** in the full-screen player for three synced lines or plain text from LRCLIB. Double-click the synced text for the full scrollable lyrics.
+- Use the **Lyrics / Focus** dropdown in the full-screen player to turn on either option or both. Focus shows the cover and any enabled lyrics; tap to reveal playback and sharing controls for five seconds. Choose a lyrics transition in Settings or double-click synced lyrics to read the full text.
 - Track menu for Play next, Download, and sharing a direct link or QR code
 - Playback settings for a sleep timer and a 0–15 second crossfade
 - Download individual tracks from the library or channel ZIPs from Settings
