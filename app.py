@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import html
 import io
 import ipaddress
@@ -46,6 +47,10 @@ if DEFAULT_THEME not in ("terminal", "spotify", "cyberpunk", "study", "arcade", 
 FOOTER_TEXT = os.getenv("FOOTER_TEXT", "").strip()
 FOOTER_LINKS = os.getenv("FOOTER_LINKS", "")  # "Label|https://url,Label 2|https://url2"
 BASE = Path(__file__).resolve().parent
+PAGE = (BASE / "templates" / "index.html").read_text(encoding="utf-8")
+ASSET_VERSION = hashlib.sha256(
+    PAGE.encode() + b"".join((BASE / "static" / name).read_bytes() for name in ("style.css", "app.js", "sw.js"))
+).hexdigest()[:12]
 channel_titles: dict[str, str] = {}
 SYNC_SECONDS = int(os.getenv("SYNC_SECONDS", "900"))
 PREFETCH = os.getenv("PREFETCH", "1") == "1"
@@ -462,17 +467,35 @@ async def index():
         "footerText": FOOTER_TEXT,
         "footerLinks": parse_links(FOOTER_LINKS),
     }
-    ver = int(
-        max((BASE / "static" / f).stat().st_mtime for f in ("style.css", "app.js"))
-    )
-    page = (BASE / "templates" / "index.html").read_text(encoding="utf-8")
     page = (
-        page.replace("{{SITE_NAME}}", html.escape(SITE_NAME))
+        PAGE.replace("{{SITE_NAME}}", html.escape(SITE_NAME))
         .replace("{{THEME}}", DEFAULT_THEME)
-        .replace("{{V}}", str(ver))
+        .replace("{{V}}", ASSET_VERSION)
         .replace("{{CONFIG}}", json.dumps(cfg).replace("<", "\\u003c"))
     )
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    return FileResponse(BASE / "static" / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    return JSONResponse({
+        "name": SITE_NAME,
+        "short_name": SITE_NAME,
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#15130f",
+        "theme_color": "#15130f",
+        "icons": [
+            {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"},
+            {"src": "/static/icon.png", "sizes": "1024x1024", "type": "image/png"},
+        ],
+    }, media_type="application/manifest+json")
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
