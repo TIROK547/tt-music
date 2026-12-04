@@ -49,7 +49,10 @@ FOOTER_LINKS = os.getenv("FOOTER_LINKS", "")  # "Label|https://url,Label 2|https
 BASE = Path(__file__).resolve().parent
 PAGE = (BASE / "templates" / "index.html").read_text(encoding="utf-8")
 ASSET_VERSION = hashlib.sha256(
-    PAGE.encode() + b"".join((BASE / "static" / name).read_bytes() for name in ("style.css", "app.js", "sw.js"))
+    PAGE.encode() + b"".join(
+        (BASE / "static" / name).read_bytes()
+        for name in ("style.css", "app.js", "sw.js", "icon.svg", "icon.png")
+    )
 ).hexdigest()[:12]
 channel_titles: dict[str, str] = {}
 SYNC_SECONDS = int(os.getenv("SYNC_SECONDS", "900"))
